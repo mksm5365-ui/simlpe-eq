@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Simple EQ</title>
+<meta name="claude:search" content="Макет приложения-эквалайзера для телефона: пять ползунков частот от 60 Гц до 14 кГц, переключатель нормализации громкости и кнопка пробного звука. Похож на системный эквалайзер Android.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#d6dfff;--card:#ffffff;--tx:#05050f;--mut:#2e2e55;--ac:#3a22ff;--tr:#a9b4ee;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#05050d;--card:#12122a;--tx:#ffffff;--mut:#c3c3ee;--ac:#5f7dff;--tr:#38387a}}
+:root[data-theme="dark"]{--bg:#05050d;--card:#12122a;--tx:#ffffff;--mut:#c3c3ee;--ac:#5f7dff;--tr:#38387a}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,Roboto,sans-serif}
+.wrap{max-width:480px;margin:0 auto;padding:20px 16px 32px}
+h1{font-size:22px;margin:8px 0 16px}
+.card{background:var(--card);border-radius:20px;padding:14px;margin-bottom:14px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.sub{color:var(--mut);font-size:13px;margin-top:2px}
+.sw{position:relative;width:52px;height:30px;flex:none}
+.sw input{opacity:0;width:100%;height:100%;margin:0;position:absolute;z-index:2;cursor:pointer}
+.sw i{position:absolute;inset:0;background:var(--tr);border-radius:15px;transition:.2s}
+.sw i::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:.2s}
+.sw input:checked+i{background:var(--ac)}
+.sw input:checked+i::after{left:25px}
+.bands{display:flex;justify-content:space-between;gap:2px;height:240px}
+.b{flex:1;display:flex;flex-direction:column;align-items:center;gap:8px}
+.b .v{font-size:10px;color:var(--mut);height:14px}
+.b .f{font-size:10px;font-weight:600}
+.sl{flex:1;position:relative;width:100%}
+.sl input{position:absolute;top:50%;left:50%;width:170px;transform:translate(-50%,-50%) rotate(-90deg);accent-color:var(--ac);margin:0}
+button{width:100%;border:0;border-radius:16px;padding:15px;font-size:16px;font-weight:600;background:var(--ac);color:#fff;cursor:pointer}
+button.sec{background:var(--tr);color:var(--tx);margin-top:10px}
+.note{font-size:12px;color:var(--mut);text-align:center;margin-top:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Эквалайзер</h1>
+
+  <div class="card row">
+    <div><div style="font-weight:600">Эквалайзер включён</div><div class="sub">Весь звук телефона</div></div>
+    <label class="sw"><input type="checkbox" id="on" checked><i></i></label>
+  </div>
+
+  <div class="card">
+    <div class="bands" id="bands"></div>
+  </div>
+
+  <div class="card row">
+    <div><div style="font-weight:600">Нормализация громкости</div><div class="sub">Тихое громче, пики срезаются</div></div>
+    <label class="sw"><input type="checkbox" id="norm" checked><i></i></label>
+  </div>
+
+  <button id="play">▶ Пробный звук</button>
+  <button class="sec" id="reset">Сбросить</button>
+  <div class="note">Это макет: звук здесь тестовый шум. Значения в дБ, от −25 до +25; частоты в Гц (k = кГц).</div>
+</div>
+
+<script>
+var F=[32,64,125,250,500,1000,2000,4000,8000,12000,16000,18000], G=F.map(function(){return 0;}), ctx=null, filters=[], comp=null, pre=null, src=null, playing=false;
+var box=document.getElementById('bands');
+F.forEach(function(f,i){
+  var d=document.createElement('div'); d.className='b';
+  d.innerHTML='<div class="v" id="v'+i+'">0</div><div class="sl"><input type="range" min="-25" max="25" step="1" value="0" id="s'+i+'"></div><div class="f">'+(f>=1000?(f/1000)+'k':f)+'</div>';
+  box.appendChild(d);
+  d.querySelector('input').addEventListener('input',function(e){
+    G[i]=+e.target.value; document.getElementById('v'+i).textContent=(G[i]>0?'+':'')+G[i]; apply();
+  });
+});
+function apply(){
+  if(!ctx)return;
+  var on=document.getElementById('on').checked, nm=document.getElementById('norm').checked;
+  filters.forEach(function(fl,i){fl.gain.value=on?G[i]:0;});
+  comp.threshold.value=nm?-30:0; comp.ratio.value=nm?8:1; pre.gain.value=nm?0.6:0.3;
+}
+document.getElementById('on').onchange=apply;
+document.getElementById('norm').onchange=apply;
+document.getElementById('reset').onclick=function(){
+  G=F.map(function(){return 0;}); F.forEach(function(_,i){document.getElementById('s'+i).value=0;document.getElementById('v'+i).textContent='0';}); apply();
+};
+document.getElementById('play').onclick=function(){
+  var btn=this;
+  if(playing){src.stop();playing=false;btn.textContent='▶ Пробный звук';return;}
+  try{
+    ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();
+    var len=ctx.sampleRate*2, buf=ctx.createBuffer(1,len,ctx.sampleRate), d=buf.getChannelData(0), b0=0,b1=0,b2=0;
+    for(var i=0;i<len;i++){var w=Math.random()*2-1;b0=0.99765*b0+w*0.099046;b1=0.963*b1+w*0.2965164;b2=0.57*b2+w*1.0526913;d[i]=(b0+b1+b2+w*0.1848)*0.15;}
+    src=ctx.createBufferSource(); src.buffer=buf; src.loop=true;
+    pre=ctx.createGain(); pre.gain.value=0.5;
+    var prev=pre; src.connect(pre);
+    filters=F.map(function(f){var x=ctx.createBiquadFilter();x.type='peaking';x.frequency.value=f;x.Q.value=1;prev.connect(x);prev=x;return x;});
+    comp=ctx.createDynamicsCompressor(); prev.connect(comp);
+    var out=ctx.createGain(); out.gain.value=0.5; comp.connect(out); out.connect(ctx.destination);
+    apply(); src.start(); playing=true; btn.textContent='■ Остановить';
+  }catch(e){btn.textContent='Звук недоступен в этом окне';}
+};
+</script>
+</body>
+</html>
